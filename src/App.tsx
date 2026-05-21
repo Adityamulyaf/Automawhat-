@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { AutomatonProvider, useAutomaton } from './context/AutomatonContext';
 import { useEditor } from './hooks/useEditor';
 import Header from './components/layout/Header';
@@ -14,10 +14,19 @@ import EquivalencePanel from './components/panels/EquivalencePanel';
 import ImportExportPanel from './components/panels/ImportExportPanel';
 import type { AppTab } from './types/editor';
 
+const MIN_PANEL = 200;
+const MAX_PANEL = 600;
+const DEFAULT_PANEL = 300;
+
 function AppInner() {
   const { dispatch } = useAutomaton();
   const [activeTab, setActiveTab] = useState<AppTab>('editor');
   const [activeStates, setActiveStates] = useState<string[]>([]);
+  const [panelWidth, setPanelWidth] = useState(DEFAULT_PANEL);
+  const isDragging = useRef(false);
+  const dragStartX = useRef(0);
+  const dragStartWidth = useRef(DEFAULT_PANEL);
+
   const {
     activeTool,
     selection,
@@ -40,7 +49,7 @@ function AppInner() {
 
   const handleTransitionComplete = useCallback(
     (from: string, to: string) => {
-      const symbol = prompt(`Transition symbol from ${from} → ${to}:`, '');
+      const symbol = prompt(`Transition symbol from ${from} to ${to}:`, '');
       if (symbol !== null && symbol.trim()) {
         dispatch({ type: 'ADD_TRANSITION', from, to, symbol: symbol.trim() });
       }
@@ -48,6 +57,30 @@ function AppInner() {
     },
     [dispatch, clearSelection],
   );
+
+  // Resize handle drag logic
+  const onDividerMouseDown = useCallback((e: React.MouseEvent) => {
+    isDragging.current = true;
+    dragStartX.current = e.clientX;
+    dragStartWidth.current = panelWidth;
+    e.preventDefault();
+  }, [panelWidth]);
+
+  useEffect(() => {
+    const onMouseMove = (e: MouseEvent) => {
+      if (!isDragging.current) return;
+      const delta = dragStartX.current - e.clientX; // dragging left = wider panel
+      const next = Math.min(MAX_PANEL, Math.max(MIN_PANEL, dragStartWidth.current + delta));
+      setPanelWidth(next);
+    };
+    const onMouseUp = () => { isDragging.current = false; };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, []);
 
   const rightPanel = () => {
     switch (activeTab) {
@@ -63,15 +96,9 @@ function AppInner() {
         return <EquivalencePanel />;
       case 'editor':
       default:
-        return (
-          <>
-            <PropertiesPanel selection={selection} onClearSelection={clearSelection} />
-          </>
-        );
+        return <PropertiesPanel selection={selection} onClearSelection={clearSelection} />;
     }
   };
-
-  const panelWidth = activeTab === 'editor' ? 280 : 320;
 
   return (
     <div className="flex flex-col h-screen">
@@ -90,6 +117,17 @@ function AppInner() {
             onTransitionDraftStart={startTransitionDraft}
             onTransitionDraftComplete={handleTransitionComplete}
           />
+
+          {/* Drag handle */}
+          <div
+            onMouseDown={onDividerMouseDown}
+            className="flex-shrink-0 flex items-center justify-center w-1.5 bg-transparent hover:bg-[var(--color-border)] transition-colors duration-100 group"
+            style={{ cursor: 'col-resize', userSelect: 'none' }}
+            title="Drag to resize panel"
+          >
+            <div className="w-0.5 h-8 rounded-full bg-[var(--color-border)] group-hover:bg-[var(--color-border-strong)] transition-colors duration-100" />
+          </div>
+
           <aside
             className="overflow-y-auto bg-white border-l border-[var(--color-border)] flex-shrink-0"
             style={{ width: panelWidth }}
@@ -99,8 +137,6 @@ function AppInner() {
         </main>
       </div>
       <StatusBar />
-
-      {/* Import/Export is always accessible via a floating button */}
       <ImportExportButton />
     </div>
   );
@@ -113,8 +149,8 @@ function ImportExportButton() {
       <button
         onClick={() => setOpen(true)}
         title="Import / Export"
-        className="fixed bottom-8 right-6 w-10 h-10 rounded-full bg-white border border-[var(--color-border)] shadow-sm flex items-center justify-center text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] transition-colors duration-100 z-50"
-        style={{ bottom: 36 }}
+        className="fixed w-10 h-10 rounded-full bg-white border border-[var(--color-border)] shadow-sm flex items-center justify-center text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] transition-colors duration-100 z-50"
+        style={{ bottom: 36, right: 24 }}
       >
         ⇅
       </button>

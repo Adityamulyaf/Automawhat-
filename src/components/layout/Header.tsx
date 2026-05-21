@@ -8,7 +8,7 @@ interface HeaderProps {
 const tabs: { id: AppTab; label: string }[] = [
   { id: 'editor', label: 'Editor' },
   { id: 'dfa-sim', label: 'DFA Simulator' },
-  { id: 'regex', label: 'Regex → NFA' },
+  { id: 'regex', label: 'Regex to NFA' },
   { id: 'nfa-test', label: 'NFA Test' },
   { id: 'minimize', label: 'Minimize' },
   { id: 'equivalence', label: 'Equivalence' },

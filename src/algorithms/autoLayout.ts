@@ -20,14 +20,19 @@ export function circularLayout(
     return positions;
   }
 
+  // Dynamically scale radius if there are many states to prevent crowding
+  const actualRadius = states.length > 6 
+    ? Math.max(radius, Math.min(360, Math.round(22 * states.length))) 
+    : radius;
+
   const ordered = [startState, ...states.filter((s) => s !== startState)];
   const startAngle = Math.PI;
 
   ordered.forEach((state, i) => {
     const angle = startAngle + (2 * Math.PI * i) / ordered.length;
     positions.set(state, {
-      x: Math.round(centerX + radius * Math.cos(angle)),
-      y: Math.round(centerY + radius * Math.sin(angle)),
+      x: Math.round(centerX + actualRadius * Math.cos(angle)),
+      y: Math.round(centerY + actualRadius * Math.sin(angle)),
     });
   });
 

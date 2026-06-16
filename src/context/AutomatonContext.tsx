@@ -1,11 +1,16 @@
-import React, { createContext, useContext, useReducer, useCallback } from 'react';
+import React, { createContext, useContext, useReducer, useCallback, useState } from 'react';
 import type { DFA, NFA, Position } from '../types/automata';
 import { EPSILON } from '../types/automata';
 import { layoutStates } from '../utils/graphLayout';
+import CustomModal from '../components/shared/CustomModal';
+import type { ModalConfig } from '../components/shared/CustomModal';
 
 interface AutomatonState {
   dfa: DFA;
   positions: Map<string, Position>;
+  dfa2: DFA;
+  positions2: Map<string, Position>;
+  activeCanvas: 'dfa' | 'dfa2';
 }
 
 type Action =
@@ -20,7 +25,10 @@ type Action =
   | { type: 'EDIT_TRANSITION'; from: string; to: string; oldSymbol: string; newSymbol: string }
   | { type: 'UPDATE_POSITION'; state: string; position: Position }
   | { type: 'AUTO_LAYOUT' }
-  | { type: 'RESET' };
+  | { type: 'RESET' }
+  | { type: 'SET_ACTIVE_CANVAS'; canvas: 'dfa' | 'dfa2' }
+  | { type: 'SWAP_CANVASSES' }
+  | { type: 'COPY_CANVAS'; from: 'dfa' | 'dfa2'; to: 'dfa' | 'dfa2' };
 
 function emptyDFA(): DFA {
   return { states: [], alphabet: [], transitions: new Map(), startState: '', acceptStates: [] };
@@ -36,7 +44,10 @@ function computeAlphabet(transitions: Map<string, Map<string, string>>): string[
   return [...syms].sort();
 }
 
-function reducer(state: AutomatonState, action: Action): AutomatonState {
+function subReducer(
+  state: { dfa: DFA; positions: Map<string, Position> },
+  action: Action,
+): { dfa: DFA; positions: Map<string, Position> } {
   const { dfa, positions } = state;
 
   switch (action.type) {
@@ -168,18 +179,106 @@ function reducer(state: AutomatonState, action: Action): AutomatonState {
   }
 }
 
+function reducer(state: AutomatonState, action: Action): AutomatonState {
+  if (action.type === 'SET_ACTIVE_CANVAS') {
+    return { ...state, activeCanvas: action.canvas };
+  }
+  if (action.type === 'SWAP_CANVASSES') {
+    return {
+      ...state,
+      dfa: state.dfa2,
+      positions: state.positions2,
+      dfa2: state.dfa,
+      positions2: state.positions,
+    };
+  }
+  if (action.type === 'COPY_CANVAS') {
+    const copyDFA = (d: DFA): DFA => {
+      const trans = new Map<string, Map<string, string>>();
+      for (const [from, row] of d.transitions) {
+        trans.set(from, new Map(row));
+      }
+      return {
+        states: [...d.states],
+        alphabet: [...d.alphabet],
+        transitions: trans,
+        startState: d.startState,
+        acceptStates: [...d.acceptStates],
+      };
+    };
+    if (action.from === 'dfa' && action.to === 'dfa2') {
+      return {
+        ...state,
+        dfa2: copyDFA(state.dfa),
+        positions2: new Map(state.positions),
+      };
+    }
+    if (action.from === 'dfa2' && action.to === 'dfa') {
+      return {
+        ...state,
+        dfa: copyDFA(state.dfa2),
+        positions: new Map(state.positions2),
+      };
+    }
+  }
+
+  const { dfa, positions, dfa2, positions2, activeCanvas } = state;
+  const targetDfa = activeCanvas === 'dfa' ? dfa : dfa2;
+  const targetPositions = activeCanvas === 'dfa' ? positions : positions2;
+
+  const subState = { dfa: targetDfa, positions: targetPositions };
+  const nextSubState = subReducer(subState, action);
+
+  if (nextSubState === subState) return state;
+
+  if (activeCanvas === 'dfa') {
+    return {
+      ...state,
+      dfa: nextSubState.dfa,
+      positions: nextSubState.positions,
+    };
+  } else {
+    return {
+      ...state,
+      dfa2: nextSubState.dfa,
+      positions2: nextSubState.positions,
+    };
+  }
+}
+
 interface AutomatonContextValue {
   dfa: DFA;
   positions: Map<string, Position>;
+  dfa2: DFA;
+  positions2: Map<string, Position>;
+  activeCanvas: 'dfa' | 'dfa2';
   dispatch: React.Dispatch<Action>;
   loadNFA: (nfa: NFA, positions?: Map<string, Position>) => void;
   loadDFA: (dfa: DFA, positions?: Map<string, Position>) => void;
+  showPrompt: (config: Omit<ModalConfig, 'type'>) => void;
+  showConfirm: (config: Omit<ModalConfig, 'type'>) => void;
 }
 
 const AutomatonContext = createContext<AutomatonContextValue | null>(null);
 
 export function AutomatonProvider({ children }: { children: React.ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, { dfa: emptyDFA(), positions: new Map() });
+  const [state, dispatch] = useReducer(reducer, {
+    dfa: emptyDFA(),
+    positions: new Map(),
+    dfa2: emptyDFA(),
+    positions2: new Map(),
+    activeCanvas: 'dfa',
+  });
+
+  const [modalConfig, setModalConfig] = useState<ModalConfig | null>(null);
+
+  const showPrompt = useCallback((config: Omit<ModalConfig, 'type'>) => {
+    setModalConfig({ ...config, type: 'prompt' });
+  }, []);
+
+  const showConfirm = useCallback((config: Omit<ModalConfig, 'type'>) => {
+    setModalConfig({ ...config, type: 'confirm' });
+  }, []);
 
   const loadDFA = useCallback((newDFA: DFA, pos?: Map<string, Position>) => {
     dispatch({ type: 'SET_DFA', dfa: newDFA, positions: pos });
@@ -203,8 +302,24 @@ export function AutomatonProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AutomatonContext.Provider value={{ dfa: state.dfa, positions: state.positions, dispatch, loadNFA, loadDFA }}>
+    <AutomatonContext.Provider
+      value={{
+        dfa: state.dfa,
+        positions: state.positions,
+        dfa2: state.dfa2,
+        positions2: state.positions2,
+        activeCanvas: state.activeCanvas,
+        dispatch,
+        loadNFA,
+        loadDFA,
+        showPrompt,
+        showConfirm,
+      }}
+    >
       {children}
+      {modalConfig && (
+        <CustomModal config={modalConfig} onClose={() => setModalConfig(null)} />
+      )}
     </AutomatonContext.Provider>
   );
 }

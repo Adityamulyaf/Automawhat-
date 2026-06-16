@@ -6,8 +6,8 @@ Interactive automata simulator for Theory of Computation. Built with React + Typ
 
 - **Visual graph editor** — add states, draw transitions, drag to reposition
 - **DFA simulator** — run or step through input strings with tape visualization
-- **Regex → NFA** — Thompson's construction from regular expressions
-- **NFA → DFA** — subset construction with conversion table
+- **Regex to NFA** — Thompson's construction from regular expressions
+- **NFA to DFA** — subset construction with conversion table
 - **NFA string testing** — simulate with active state-set highlighting
 - **DFA minimization** — Hopcroft's algorithm with partition refinement steps
 - **DFA equivalence** — product construction with distinguishing string

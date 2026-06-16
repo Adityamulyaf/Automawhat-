@@ -19,7 +19,7 @@ const MAX_PANEL = 600;
 const DEFAULT_PANEL = 300;
 
 function AppInner() {
-  const { dispatch } = useAutomaton();
+  const { dfa, positions, dfa2, positions2, activeCanvas, dispatch, showPrompt } = useAutomaton();
   const [activeTab, setActiveTab] = useState<AppTab>('editor');
   const [activeStates, setActiveStates] = useState<string[]>([]);
   const [panelWidth, setPanelWidth] = useState(DEFAULT_PANEL);
@@ -27,35 +27,45 @@ function AppInner() {
   const dragStartX = useRef(0);
   const dragStartWidth = useRef(DEFAULT_PANEL);
 
-  const {
-    activeTool,
-    selection,
-    transitionDraft,
-    selectTool,
-    selectState,
-    selectTransition,
-    clearSelection,
-    startTransitionDraft,
-  } = useEditor();
+  const editorLeft = useEditor();
+  const editorRight = useEditor();
+  const editorMain = useEditor();
+
+  const currentEditor = activeTab === 'equivalence'
+    ? (activeCanvas === 'dfa' ? editorLeft : editorRight)
+    : editorMain;
 
   const handleTabChange = useCallback(
     (tab: AppTab) => {
       setActiveTab(tab);
       setActiveStates([]);
-      clearSelection();
+      editorLeft.clearSelection();
+      editorRight.clearSelection();
+      editorMain.clearSelection();
+      dispatch({ type: 'SET_ACTIVE_CANVAS', canvas: 'dfa' });
     },
-    [clearSelection],
+    [dispatch, editorLeft, editorRight, editorMain],
   );
 
   const handleTransitionComplete = useCallback(
-    (from: string, to: string) => {
-      const symbol = prompt(`Transition symbol from ${from} to ${to}:`, '');
-      if (symbol !== null && symbol.trim()) {
-        dispatch({ type: 'ADD_TRANSITION', from, to, symbol: symbol.trim() });
-      }
-      clearSelection();
+    (from: string, to: string, clearSel: () => void) => {
+      showPrompt({
+        title: 'New Transition',
+        message: `Transition symbol from ${from} to ${to}:`,
+        placeholder: 'e.g. 0, a, ε',
+        defaultValue: '',
+        onConfirm: (symbol) => {
+          if (symbol.trim()) {
+            dispatch({ type: 'ADD_TRANSITION', from, to, symbol: symbol.trim() });
+          }
+          clearSel();
+        },
+        onCancel: () => {
+          clearSel();
+        },
+      });
     },
-    [dispatch, clearSelection],
+    [dispatch, showPrompt],
   );
 
   // Resize handle drag logic
@@ -96,7 +106,7 @@ function AppInner() {
         return <EquivalencePanel />;
       case 'editor':
       default:
-        return <PropertiesPanel selection={selection} onClearSelection={clearSelection} />;
+        return <PropertiesPanel selection={currentEditor.selection} onClearSelection={currentEditor.clearSelection} />;
     }
   };
 
@@ -104,19 +114,79 @@ function AppInner() {
     <div className="flex flex-col h-screen">
       <Header activeTab={activeTab} onTabChange={handleTabChange} />
       <div className="flex flex-1 overflow-hidden">
-        <Toolbar activeTool={activeTool} onToolChange={selectTool} />
+        <Toolbar activeTool={currentEditor.activeTool} onToolChange={currentEditor.selectTool} />
         <main className="flex flex-1 overflow-hidden">
-          <GraphCanvas
-            activeTool={activeTool}
-            selection={selection}
-            onSelectState={selectState}
-            onSelectTransition={selectTransition}
-            onClearSelection={clearSelection}
-            activeStates={activeStates}
-            transitionDraftFrom={transitionDraft?.fromState ?? null}
-            onTransitionDraftStart={startTransitionDraft}
-            onTransitionDraftComplete={handleTransitionComplete}
-          />
+          {activeTab === 'equivalence' ? (
+            <div className="flex flex-1 overflow-hidden divide-x divide-[var(--color-border)]">
+              {/* Left Canvas (DFA 1) */}
+              <div className="flex flex-1 flex-col relative overflow-hidden h-full">
+                <div className="absolute top-2 left-4 z-20 pointer-events-none">
+                  <span className="px-2 py-1 bg-white/90 backdrop-blur-sm border border-[var(--color-border)] rounded text-xs font-semibold text-[var(--color-text-secondary)] shadow-sm">
+                    DFA 1 (Kiri)
+                  </span>
+                </div>
+                <GraphCanvas
+                  dfa={dfa}
+                  positions={positions}
+                  isActive={activeCanvas === 'dfa'}
+                  onFocus={() => dispatch({ type: 'SET_ACTIVE_CANVAS', canvas: 'dfa' })}
+                  showFocusRing={true}
+                  activeTool={editorLeft.activeTool}
+                  selection={editorLeft.selection}
+                  onSelectState={editorLeft.selectState}
+                  onSelectTransition={editorLeft.selectTransition}
+                  onClearSelection={editorLeft.clearSelection}
+                  activeStates={activeStates}
+                  transitionDraftFrom={editorLeft.transitionDraft?.fromState ?? null}
+                  onTransitionDraftStart={editorLeft.startTransitionDraft}
+                  onTransitionDraftComplete={(from, to) =>
+                    handleTransitionComplete(from, to, editorLeft.clearSelection)
+                  }
+                />
+              </div>
+
+              {/* Right Canvas (DFA 2) */}
+              <div className="flex flex-1 flex-col relative overflow-hidden h-full">
+                <div className="absolute top-2 left-4 z-20 pointer-events-none">
+                  <span className="px-2 py-1 bg-white/90 backdrop-blur-sm border border-[var(--color-border)] rounded text-xs font-semibold text-[var(--color-text-secondary)] shadow-sm">
+                    DFA 2 (Kanan)
+                  </span>
+                </div>
+                <GraphCanvas
+                  dfa={dfa2}
+                  positions={positions2}
+                  isActive={activeCanvas === 'dfa2'}
+                  onFocus={() => dispatch({ type: 'SET_ACTIVE_CANVAS', canvas: 'dfa2' })}
+                  showFocusRing={true}
+                  activeTool={editorRight.activeTool}
+                  selection={editorRight.selection}
+                  onSelectState={editorRight.selectState}
+                  onSelectTransition={editorRight.selectTransition}
+                  onClearSelection={editorRight.clearSelection}
+                  activeStates={activeStates}
+                  transitionDraftFrom={editorRight.transitionDraft?.fromState ?? null}
+                  onTransitionDraftStart={editorRight.startTransitionDraft}
+                  onTransitionDraftComplete={(from, to) =>
+                    handleTransitionComplete(from, to, editorRight.clearSelection)
+                  }
+                />
+              </div>
+            </div>
+          ) : (
+            <GraphCanvas
+              activeTool={editorMain.activeTool}
+              selection={editorMain.selection}
+              onSelectState={editorMain.selectState}
+              onSelectTransition={editorMain.selectTransition}
+              onClearSelection={editorMain.clearSelection}
+              activeStates={activeStates}
+              transitionDraftFrom={editorMain.transitionDraft?.fromState ?? null}
+              onTransitionDraftStart={editorMain.startTransitionDraft}
+              onTransitionDraftComplete={(from, to) =>
+                handleTransitionComplete(from, to, editorMain.clearSelection)
+              }
+            />
+          )}
 
           {/* Drag handle */}
           <div

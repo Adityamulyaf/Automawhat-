@@ -3,10 +3,26 @@ import { EPSILON } from '../types/automata';
 
 export function dfaToJSON(dfa: DFA): AutomatonJSON {
   const transitions: AutomatonJSON['transitions'] = [];
+  let hasMultiTarget = false;
   for (const [from, row] of dfa.transitions) {
-    for (const [symbol, to] of row) transitions.push({ from, to, symbol });
+    for (const [symbol, toStr] of row) {
+      if (toStr.includes(',') || symbol === EPSILON) {
+        hasMultiTarget = true;
+      }
+      const targets = toStr.split(',').map((s) => s.trim()).filter(Boolean);
+      for (const to of targets) {
+        transitions.push({ from, to, symbol });
+      }
+    }
   }
-  return { type: 'DFA', states: dfa.states, alphabet: dfa.alphabet, transitions, startState: dfa.startState, acceptStates: dfa.acceptStates };
+  return {
+    type: hasMultiTarget ? 'NFA' : 'DFA',
+    states: dfa.states,
+    alphabet: dfa.alphabet,
+    transitions,
+    startState: dfa.startState,
+    acceptStates: dfa.acceptStates,
+  };
 }
 
 export function nfaToJSON(nfa: NFA): AutomatonJSON {

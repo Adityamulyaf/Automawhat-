@@ -6,6 +6,8 @@ import StateNode from './StateNode';
 import TransitionEdge from './TransitionEdge';
 import SelfLoop from './SelfLoop';
 import StartArrow from './StartArrow';
+import ZoomBar from './ZoomBar';
+import type { DFA, Position } from '../../types/automata';
 
 interface GraphCanvasProps {
   activeTool: Tool;
@@ -17,6 +19,12 @@ interface GraphCanvasProps {
   transitionDraftFrom?: string | null;
   onTransitionDraftStart?: (from: string) => void;
   onTransitionDraftComplete?: (from: string, to: string) => void;
+  dfa?: DFA;
+  positions?: Map<string, Position>;
+  dispatch?: React.Dispatch<any>;
+  isActive?: boolean;
+  onFocus?: () => void;
+  showFocusRing?: boolean;
 }
 
 export default function GraphCanvas({
@@ -29,11 +37,32 @@ export default function GraphCanvas({
   transitionDraftFrom,
   onTransitionDraftStart,
   onTransitionDraftComplete,
+  dfa: propsDfa,
+  positions: propsPositions,
+  dispatch: propsDispatch,
+  isActive = true,
+  onFocus,
+  showFocusRing = false,
 }: GraphCanvasProps) {
-  const { dfa, positions, dispatch } = useAutomaton();
+  const { dfa: ctxDfa, positions: ctxPositions, dispatch: ctxDispatch, showPrompt } = useAutomaton();
+  const dfa = propsDfa ?? ctxDfa;
+  const positions = propsPositions ?? ctxPositions;
+  const dispatch = propsDispatch ?? ctxDispatch;
+
   const svgRef = useRef<SVGSVGElement>(null);
-  const { transform, onWheel, onCanvasMouseDown, onCanvasMouseMove, onCanvasMouseUp, svgPoint } =
-    useCanvasInteraction();
+  const {
+    transform,
+    onWheel,
+    startPan,
+    onCanvasMouseDown,
+    onCanvasMouseMove,
+    onCanvasMouseUp,
+    resetTransform,
+    zoomIn,
+    zoomOut,
+    setScale,
+    svgPoint,
+  } = useCanvasInteraction();
 
   const dragging = useRef<{ id: string; offX: number; offY: number } | null>(null);
 
@@ -101,17 +130,26 @@ export default function GraphCanvas({
 
   const handleStateDoubleClick = useCallback(
     (id: string) => {
-      const newName = prompt('Rename state:', id);
-      if (newName && newName !== id) {
-        dispatch({ type: 'RENAME_STATE', oldName: id, newName });
-      }
+      showPrompt({
+        title: 'Rename State',
+        message: `Rename state ${id} to:`,
+        defaultValue: id,
+        placeholder: 'e.g. q1, s0',
+        onConfirm: (newName) => {
+          const trimmed = newName.trim();
+          if (trimmed && trimmed !== id) {
+            dispatch({ type: 'RENAME_STATE', oldName: id, newName: trimmed });
+          }
+        },
+      });
     },
-    [dispatch],
+    [dispatch, showPrompt],
   );
 
   const handleMouseMove = useCallback(
     (e: React.MouseEvent) => {
       onCanvasMouseMove(e);
+      if (activeTool === 'pan') return;
       if (dragging.current) {
         const pt = getSVGPoint(e);
         dispatch({
@@ -139,10 +177,19 @@ export default function GraphCanvas({
   for (const state of dfa.states) {
     const row = dfa.transitions.get(state);
     if (!row) continue;
-    for (const [sym, to] of row) {
-      const key = `${state}→${to}`;
-      if (!edgeMap.has(key)) edgeMap.set(key, { from: state, to, symbols: [] });
-      edgeMap.get(key)!.symbols.push(sym);
+    for (const [sym, toStr] of row) {
+      if (!toStr) continue;
+      const targets = toStr.split(',').map((s) => s.trim()).filter(Boolean);
+      for (const target of targets) {
+        const key = `${state}→${target}`;
+        if (!edgeMap.has(key)) {
+          edgeMap.set(key, { from: state, to: target, symbols: [] });
+        }
+        const group = edgeMap.get(key)!;
+        if (!group.symbols.includes(sym)) {
+          group.symbols.push(sym);
+        }
+      }
     }
   }
 
@@ -152,7 +199,16 @@ export default function GraphCanvas({
   const pairSet = new Set(nonSelf.map((e) => `${e.from}→${e.to}`));
 
   return (
-    <div className="flex-1 relative overflow-hidden bg-[var(--color-surface)]">
+    <div
+      className={`flex-1 relative overflow-hidden transition-all duration-200 ${
+        showFocusRing
+          ? (isActive
+              ? 'bg-[var(--color-surface)] ring-2 ring-[var(--color-primary)] ring-inset z-10'
+              : 'bg-slate-50/50 opacity-70 hover:opacity-85')
+          : 'bg-[var(--color-surface)]'
+      }`}
+      onMouseDown={onFocus}
+    >
       <svg className="absolute inset-0 w-full h-full" style={{ zIndex: 0 }}>
         <defs>
           <pattern id="dots" x="0" y="0" width="24" height="24" patternUnits="userSpaceOnUse">
@@ -165,11 +221,19 @@ export default function GraphCanvas({
       <svg
         ref={svgRef}
         className="absolute inset-0 w-full h-full"
-        style={{ zIndex: 1, cursor: activeTool === 'addState' ? 'crosshair' : 'default' }}
+        style={{
+          zIndex: 1,
+          cursor: activeTool === 'pan' ? 'grab' : activeTool === 'addState' ? 'crosshair' : 'default',
+        }}
         onWheel={onWheel}
         onMouseDown={(e) => {
-          onCanvasMouseDown(e);
-          if (e.button === 0 && !e.altKey) handleCanvasClick(e);
+          onFocus?.();
+          if (activeTool === 'pan' && e.button === 0) {
+            startPan(e);
+          } else {
+            onCanvasMouseDown(e);
+            if (e.button === 0 && !e.altKey) handleCanvasClick(e);
+          }
         }}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
@@ -254,6 +318,14 @@ export default function GraphCanvas({
           )}
         </g>
       </svg>
+
+      <ZoomBar
+        scale={transform.scale}
+        onZoomIn={zoomIn}
+        onZoomOut={zoomOut}
+        onReset={resetTransform}
+        onSetScale={setScale}
+      />
 
       {dfa.states.length === 0 && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none" style={{ zIndex: 2 }}>
